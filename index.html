@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Калькулятор доходности облигаций</title>
+<meta name="claude:search" content="Калькулятор облигаций на русском. Вводятся номинал, цена, купон, срок, налог и инфляция, рассчитываются доходность к погашению, дюрация, выпуклость, НКД и график выплат. Оформлен как купонный лист.">
+<style>
+:root{--bg:#eef2f3;--card:#fff;--ink:#142a33;--mute:#546b74;--line:#c9d6da;--acc:#0b6b6f;--ti:#b4532a;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0f1c22;--card:#17282f;--ink:#e3eef0;--mute:#93abb3;--line:#2c444d;--acc:#4fc3c2;--ti:#e8956c;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0f1c22;--card:#17282f;--ink:#e3eef0;--mute:#93abb3;--line:#2c444d;--acc:#4fc3c2;--ti:#e8956c;color-scheme:dark}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:880px;margin:auto;padding:16px}
+h1,h2{font-family:Georgia,serif;margin:0 0 12px}h1{font-size:1.6rem}h2{font-size:1.15rem;margin-top:24px}
+.box{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:14px}
+.in{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+label{display:flex;flex-direction:column;justify-content:flex-end;gap:4px;font-size:13px;color:var(--mute)}
+input,select{font:inherit;font-size:16px;padding:8px;width:100%;border:1px solid var(--line);border-radius:4px;background:var(--bg);color:var(--ink)}
+.hero{margin-top:16px;border:2px dashed var(--acc)}
+.hero b{display:block;font:700 2.6rem Georgia,serif;color:var(--acc)}
+dl{margin:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));column-gap:24px}
+dl div{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)}
+dt{color:var(--mute)}dd{margin:0;font-weight:600;text-align:right;white-space:nowrap}
+.sc{overflow-x:auto}table{width:100%;border-collapse:collapse}th,td{padding:6px 8px;text-align:right;border-bottom:1px solid var(--line);white-space:nowrap}th{font-weight:500;color:var(--mute)}
+svg{width:100%;height:auto;display:block}
+.note{font-size:13px;color:var(--mute)}#err{color:var(--ti);font-weight:600}
+</style>
+</head>
+<body>
+<main>
+<h1>Калькулятор доходности облигаций</h1>
+<div class="box in">
+<label>Номинал, ₽<input id="N" type="number" value="1000" min="1"></label>
+<label>Цена покупки без НКД, ₽<input id="P" type="number" value="950" step="0.1"></label>
+<label>Купон, % годовых<input id="c" type="number" value="14" step="0.1"></label>
+<label>Купон за одну выплату, ₽<input id="cr" type="number" step="0.01"></label>
+<label>Выплаты<select id="f"><option value="12">Ежемесячно</option><option value="4" selected>Раз в квартал</option><option value="2">Раз в полгода</option><option value="1">Раз в год</option></select></label>
+<label>Срок до погашения, лет<input id="T" type="number" value="3" step="0.05" min="0.01" max="50"></label>
+<label>Количество, шт.<input id="q" type="number" value="10" min="1"></label>
+<label>Комиссия брокера, %<input id="k" type="number" value="0.05" step="0.01"></label>
+<label>Налог (НДФЛ), %<input id="tx" type="number" value="13"></label>
+<label>Инфляция, % в год<input id="i" type="number" value="7" step="0.1"></label>
+</div>
+<p id="err" role="alert"></p>
+<div id="out">
+<div class="box hero">Доходность к погашению после налога<b id="main"></b><span id="real"></span></div>
+<h2>Доходность и риск</h2><dl class="box" id="yl"></dl>
+<h2>Деньги</h2><dl class="box" id="mn"></dl>
+<h2>Если рыночная ставка изменится</h2><div class="box sc"><table id="sens"></table></div>
+<h2>График выплат на весь пакет</h2><div class="box"><svg id="ch" viewBox="0 0 600 160" role="img" aria-label="Диаграмма выплат"></svg><div class="sc"><table id="cf"></table></div></div>
+<p class="note">Расчёт для постоянного купона без амортизации и оферты. Доходность эффективная (с реинвестированием купонов по той же ставке). Налог упрощён: НКД уменьшает базу первого купона, убыток при погашении не сальдируется. Ставку НДФЛ проверьте для своего случая. Это не инвестиционная рекомендация.</p>
+</div>
+</main>
+<script>
+const $=id=>document.getElementById(id),ids=['N','P','c','f','T','q','k','tx','i'];
+const fm=(x,d=2)=>x.toLocaleString('ru-RU',{minimumFractionDigits:d,maximumFractionDigits:d});
+const rub=x=>fm(x)+' ₽',pc=x=>isFinite(x)?fm(x*100)+' %':'—';
+const pv=(F,y)=>F.reduce((s,a)=>s+a.v/Math.pow(1+y,a.t),0);
+function solve(F,price){let l=-0.99,h=100;for(let n=0;n<200;n++){const m=(l+h)/2;pv(F,m)>price?l=m:h=m}return l>99.9||h<-0.989?NaN:(l+h)/2}
+const list=a=>a.map(r=>`<div><dt>${r[0]}</dt><dd>${r[1]}</dd></div>`).join('');
+function calc(){
+const v={};ids.forEach(id=>v[id]=parseFloat($(id).value));
+const ok=ids.every(id=>isFinite(v[id]))&&v.N>0&&v.P>0&&v.c>=0&&v.T>0&&v.T<=50&&v.q>0&&v.k>=0&&v.tx>=0&&v.tx<100&&v.i>-100;
+$('err').textContent=ok?'':'Заполните все поля: цена, номинал и количество больше нуля, срок до 50 лет.';
+$('out').style.display=ok?'':'none';if(!ok)return;
+const {N,P,f,T,q}=v,C=N*v.c/100/f,n=Math.max(1,Math.ceil(T*f-1e-6)),tax=v.tx/100,inf=v.i/100;
+if(document.activeElement!==$('cr'))$('cr').value=+C.toFixed(4);
+const t1=T-(n-1)/f,nkd=Math.max(0,C*(1-t1*f)),com=P*v.k/100,inv=P+nkd+com;
+const F=[],A=[];
+for(let j=1;j<=n;j++){const t=T-(n-j)/f,last=j==n;
+const cp=C,body=last?N:0;
+let nalog=Math.max(0,cp-(j==1?nkd:0))*tax;if(last)nalog+=Math.max(0,N-P-com)*tax;
+F.push({t,v:cp+body,cp,body,nalog});A.push({t,v:cp+body-nalog})}
+const y=solve(F,inv),ya=solve(A,inv),dirty=P+nkd;
+const Pm=pv(F,y);let D=0,X=0;F.forEach(a=>{const p=a.v/Math.pow(1+y,a.t);D+=a.t*p;X+=a.t*(a.t+1)*p});D/=Pm;X/=Pm*(1+y)**2;
+const MD=D/(1+y),total=F.reduce((s,a)=>s+a.v,0),nal=F.reduce((s,a)=>s+a.nalog,0),profit=total-nal-inv;
+const real=(1+ya)/(1+inf)-1;
+$('main').textContent=pc(ya);
+$('real').textContent=`Реальная, сверх инфляции: ${pc(real)} в год`;
+$('yl').innerHTML=list([['Эффективная доходность до налога',pc(y)],['Простая доходность до налога',pc((total-inv)/inv/T)],['Текущая купонная доходность',pc(N*v.c/100/P)],['Реальная до налога',pc((1+y)/(1+inf)-1)],['Дюрация Маколея',fm(D)+' года ('+fm(D*365,0)+' дн.)'],['Модифицированная дюрация',fm(MD)],['Выпуклость',fm(X)]]);
+$('mn').innerHTML=list([['Цена, % от номинала',pc(P/N)],['НКД на 1 облигацию',rub(nkd)],['Купон на 1 облигацию',rub(C)],['Периодичность',`${f} раз в год, ≈${fm(365/f,0)} дн.`],['Осталось выплат',n],['Вложения',rub(inv*q)],['Купоны всего',rub(C*n*q)],['Погашение номинала',rub(N*q)],['Налог',rub(nal*q)],['Чистая прибыль',rub(profit*q)],['Прибыль в ценах сегодняшнего дня',rub((A.reduce((s,a)=>s+a.v/Math.pow(1+inf,a.t),0)-inv)*q)]]);
+$('sens').innerHTML='<tr><th>Ставка</th><th>Цена без НКД</th><th>Изменение стоимости</th></tr>'+[-3,-2,-1,0,1,2,3].map(d=>{const p=pv(F,y+d/100);return`<tr><td>${d>0?'+':''}${d} п.п.</td><td>${rub(p-nkd)}</td><td>${pc(p/dirty-1)}</td></tr>`}).join('');
+$('cf').innerHTML='<tr><th>Через, мес.</th><th>Купон</th><th>Номинал</th><th>Налог</th><th>На руки</th></tr>'+F.map(a=>`<tr><td>${fm(a.t*12,1)}</td><td>${rub(a.cp*q)}</td><td>${rub(a.body*q)}</td><td>${rub(a.nalog*q)}</td><td>${rub((a.v-a.nalog)*q)}</td></tr>`).join('');
+const max=Math.max(...A.map(a=>a.v))||1,w=600/n;
+$('ch').innerHTML=A.map((a,j)=>`<rect x="${j*w+w*.15}" y="${160-Math.max(2,a.v/max*155)}" width="${w*.7}" height="${Math.max(2,a.v/max*155)}" fill="var(--${j==n-1?'ti':'acc'})"/>`).join('');
+try{localStorage.setItem('bond',JSON.stringify(v))}catch(e){}
+}
+try{const s=JSON.parse(localStorage.getItem('bond'));if(s)ids.forEach(id=>{if(s[id]!=null)$(id).value=s[id]})}catch(e){}
+document.addEventListener('input',e=>{if(e.target.id=='cr'){const x=parseFloat(e.target.value),N=+$('N').value;if(isFinite(x)&&N>0)$('c').value=+(x*$('f').value/N*100).toFixed(4)}calc()});
+calc();
+</script>
+</body>
+</html>
